@@ -10,6 +10,14 @@ cannot hold.
 from .mesh import mesh_parameters, set_activity
 from .validate import validate
 from .._io.input.tough_hydrate._helpers import FieldError
+from .._io.output.tough_hydrate import inspect_out, read_out_all
 
 
-__all__ = ["FieldError", "mesh_parameters", "set_activity", "validate"]
+__all__ = [
+    "FieldError",
+    "inspect_out",
+    "mesh_parameters",
+    "read_out_all",
+    "set_activity",
+    "validate",
+]

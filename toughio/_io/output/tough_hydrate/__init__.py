@@ -1,4 +1,10 @@
-from ._tough_hydrate import read_element, read_out, read_save
+from ._tough_hydrate import (
+    inspect_out,
+    read_element,
+    read_out,
+    read_out_all,
+    read_save,
+)
 from .._helpers import register
 
 

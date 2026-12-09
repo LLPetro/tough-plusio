@@ -83,6 +83,12 @@ Outputs
 - ``SAVE``: :func:`toughio.read_output` with ``file_format="tough+hydrate-save"``
 - ``Hydrate_Status`` and ``*_Time_Series``: :func:`toughio.read_table` with ``file_format="tough+hydrate"``
 
-The main output reader returns element tables, or connection tables with
-``connection=True``. Time series are returned as :class:`toughio.HistoryOutput` with units
-and the series type (``rock``, ``connection`` or ``generator``) in ``metadata``.
+The main output reader returns element tables, or connection tables (including diffusive
+flow tables when present) with ``connection=True``. Column headers and units are aligned
+dynamically to each table's numeric columns without hardcoding variable names, and both
+5- and 8-character element labels (preserving leading blanks on 8-character names) are
+supported. :func:`toughio.hydrate.inspect_out` streams a main output to report print-out
+times, table availability, variable names, units, and row counts without loading full
+arrays; :func:`toughio.hydrate.read_out_all` reads element and connection tables plus
+units in a single pass. Time series are returned as :class:`toughio.HistoryOutput` with
+units and the series type (``rock``, ``connection`` or ``generator``) in ``metadata``.
