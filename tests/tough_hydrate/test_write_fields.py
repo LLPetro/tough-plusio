@@ -102,7 +102,32 @@ def test_negative_initial_time_step(deck):
 
 
 # Real fields (Fortran E): any finite number, with a decimal point and within the width
-def test_reals_as_the_upstream_writer():
+def test_reals_round_to_nearest_within_width():
+    from toughio._io.input.tough_hydrate._helpers import field_text, real_text
+
+    cases = [
+        (0.123456789123, 10, "0.12345679"),
+        (-12345.6789, 10, "-12345.679"),
+        (2 / 3, 10, "0.66666667"),
+        (-2 / 3, 10, "-0.6666667"),
+        (-1 / 3, 10, "-0.3333333"),
+        (9.999999999999, 10, "10.0"),
+        (-9.999999999999, 10, "-10.0"),
+        (999999999.9, 10, "1.0e9"),
+        (-999999999.9, 10, "-1.0e9"),
+        (9.99999999e-100, 10, "1.0e-99"),
+        (-9.99999999e-100, 10, "-1.0e-99"),
+        (0.1 + 0.2, 10, "0.3"),
+        (-0.0, 10, "0.0"),
+        (1.0, 2, "1."),
+        (0.0, 2, "0."),
+    ]
+    for value, width, expected in cases:
+        got = field_text(value, width, "f")
+        assert len(got) == width
+        assert got.strip() == expected
+        assert real_text(float(got), width) == got.strip()
+
     rng = np.random.default_rng(0)
     values = [0.0, -0.0, 1.0, -1.0, 3.14159265358979, 9.99999999999, 12345.678, 1e-5]
     values += [3, -7, np.float64(2.5e-3)]
@@ -111,7 +136,27 @@ def test_reals_as_the_upstream_writer():
         ours = FortranRecordFormatter(f"{width}f", mode="w")
         upstream = RecordFormatter(f"{width}f", mode="w")
         for value in values:
-            assert ours([value]) == upstream([value]), (width, value)
+            out = ours([value])
+            assert len(out) == 1 and out[0].endswith("\n")
+            field = out[0][:-1]
+            assert len(field) == width, (width, value, field)
+            text = field.strip()
+            assert "." in text, (width, value, field)
+            parsed = float(text)
+            up_parsed = float(upstream([value])[0].strip())
+            if value == 0.0:
+                assert text == "0.0"
+            else:
+                # Round-to-nearest must never have larger error than upstream truncation.
+                assert (
+                    abs(parsed - float(value))
+                    <= abs(up_parsed - float(value)) * (1 + 1e-12) + 1e-320
+                ), (
+                    width,
+                    value,
+                    text,
+                    upstream([value])[0].strip(),
+                )
 
 
 @pytest.mark.parametrize(

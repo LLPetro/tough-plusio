@@ -360,21 +360,126 @@ def as_logical(value: Any) -> bool:
     raise FieldError("not_logical", "logical", value)
 
 
+def _sci_candidate(sign: str, ax: float, precision: int, n: int) -> tuple[str, int]:
+    """Format *ax* in scientific notation with *precision* fractional digits."""
+    formatted = f"{ax:.{precision}e}"
+    mant, exp_str = formatted.split("e")
+    exp_val = int(exp_str)
+    mant = mant.rstrip("0") if "." in mant else f"{mant}."
+    suffix = f"e{exp_val}"
+    if mant.endswith(".") and len(sign) + len(mant) + 1 + len(suffix) <= n:
+        mant = f"{mant}0"
+    return f"{sign}{mant}{suffix}", exp_val
+
+
+def _scientific_notation(x: float, n: int) -> str:
+    """Round-to-nearest scientific notation fitting in at most *n* characters."""
+    if not math.isfinite(x):
+        return str(x)
+    if x == 0.0:
+        x = 0.0
+    if n <= 0:
+        return str(x)
+
+    tmp = np.format_float_scientific(
+        x,
+        unique=True,
+        trim="0",
+        exp_digits=0,
+        sign=False,
+    ).replace("+", "")
+    if len(tmp) <= n:
+        return tmp
+
+    sign = "-" if x < 0.0 else ""
+    ax = abs(x)
+    exp = int(f"{ax:.16e}".split("e")[1])
+    # Format is f"{sign}{d}.{frac}e{exp}": overhead is len(sign) + 2 + 1 + len(str(exp))
+    decimals = n - len(sign) - len(str(exp)) - 3
+    precision = max(decimals, 0)
+
+    candidate, exp_val = _sci_candidate(sign, ax, precision, n)
+    if len(candidate) > n and exp_val != exp:
+        precision = max(n - len(sign) - len(str(exp_val)) - 3, 0)
+        candidate, _ = _sci_candidate(sign, ax, precision, n)
+
+    return candidate
+
+
+def _fixed_text(x: float, n: int) -> Optional[str]:
+    """Round-to-nearest fixed-point decimal with a decimal point in <= *n* chars."""
+    sign = "-" if x < 0.0 else ""
+    ax = abs(x)
+    if ax >= 1.0:
+        int_digits = int(f"{ax:.16e}".split("e")[1]) + 1
+    else:
+        int_digits = 1
+
+    decimals = n - len(sign) - int_digits - 1
+    if decimals < 0:
+        return None
+
+    formatted = f"{ax:.{decimals}f}"
+    if decimals == 0:
+        whole, frac = formatted, ""
+    else:
+        whole, frac = formatted.split(".")
+        frac = frac.rstrip("0")
+
+    prefix = f"{sign}{whole}"
+    if frac:
+        candidate = f"{prefix}.{frac}"
+    elif len(prefix) + 2 <= n:
+        candidate = f"{prefix}.0"
+    elif len(prefix) + 1 <= n:
+        candidate = f"{prefix}."
+    else:
+        return None
+
+    if len(candidate) > n or float(candidate) == 0.0:
+        return None
+    return candidate
+
+
 def real_text(x: float, n: int) -> str:
     """
-    Text of a real in at most n characters, as the upstream writer: Python's
-    shortest text, else scientific notation with as many digits as fit.
+    Round-to-nearest text of a finite real in at most *n* characters.
+
+    Chooses between fixed-point and scientific notation by minimum absolute
+    rounding error while guaranteeing an explicit decimal point (so Fortran
+    implied decimals never apply) and normalizing ``-0.0`` to ``0.0``.
     """
+    if not math.isfinite(x):
+        return str(x)
+    if x == 0.0:
+        if n >= 3:
+            return "0.0"
+        return "0." if n == 2 else "0.0"
+    if n <= 0:
+        return str(x)
+
     text = str(x)
-    if len(text) > n or "e" in text:
-        if 1.0 <= abs(x) < 10.0:
-            text = text[:n]
-        else:
-            from ....utils import scientific_notation
+    if len(text) <= n and "e" not in text and "E" not in text:
+        return text
 
-            text = scientific_notation(x, n)
+    sci = _scientific_notation(x, n)
+    sci_ok = len(sci) <= n and "." in sci
+    fixed = _fixed_text(x, n)
+    fixed_ok = fixed is not None
 
-    return text
+    if fixed_ok and sci_ok:
+        err_fixed = abs(float(fixed) - x)
+        err_sci = abs(float(sci) - x)
+        if err_fixed < err_sci:
+            return fixed
+        if err_sci < err_fixed:
+            return sci
+        if 1e-4 <= abs(float(fixed)) < 1e16 and not fixed.endswith("."):
+            return fixed
+        return sci
+    if fixed_ok:
+        return fixed
+    return sci
 
 
 def write_field(value: Any, token: str, space_between_values: bool = False) -> str:
